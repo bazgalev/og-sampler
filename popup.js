@@ -5,27 +5,43 @@ document.addEventListener("DOMContentLoaded", async () => {
   const startButton = document.getElementById("start");
   const startLabel = document.getElementById("startLabel");
   const finishButton = document.getElementById("finish");
+  const finishLabel = document.getElementById("finishLabel");
   const cancelButton = document.getElementById("cancel");
   const helpButton = document.getElementById("help");
   const helpPanel = document.getElementById("helpPanel");
+  const saveConfirmation = document.getElementById("saveConfirmation");
+  const savedFolder = document.getElementById("savedFolder");
+  const savedFilename = document.getElementById("savedFilename");
   const captureButtons = [startButton, finishButton, cancelButton];
   let timer;
   let capture;
+  let saved;
   let pending;
 
   function render(nextCapture, error) {
     capture = nextCapture;
     clearInterval(timer);
+    const saving = capture?.saving;
+    const saveError = capture?.saveError;
+    const message = saveError || error;
+    saveConfirmation.hidden = Boolean(!saved || capture || message || pending);
+    if (!saveConfirmation.hidden) {
+      savedFolder.textContent = `Saved to ${saved.folder}`;
+      savedFilename.textContent = saved.filename;
+    }
     startButton.hidden = Boolean(capture);
     finishButton.hidden = !capture;
     cancelButton.hidden = !capture;
-    for (const button of captureButtons) button.disabled = Boolean(pending);
+    for (const button of captureButtons) button.disabled = Boolean(pending || saving);
     startLabel.textContent = pending === "start" ? "Starting capture…" : "Start Capture";
-    feedback.hidden = !capture && !error;
-    feedback.toggleAttribute("data-error", Boolean(error));
-    status.textContent = error || (capture ? "Tab is currently being captured" : "");
+    finishLabel.textContent = saveError ? "Retry Save" : "Finish Capture";
+    cancelButton.textContent = saveError ? "Discard" : "Cancel";
+    feedback.hidden = !capture && !message;
+    feedback.toggleAttribute("data-error", Boolean(message));
+    const captureStatus = saving ? "Saving recording…" : "Tab is currently being captured";
+    status.textContent = message || (capture ? captureStatus : "");
     timeRemaining.textContent = "";
-    if (!capture) return;
+    if (!capture || saving || saveError) return;
 
     const updateTime = () => {
       const elapsed = Date.now() - capture.startTime;
@@ -67,14 +83,18 @@ document.addEventListener("DOMContentLoaded", async () => {
       const response = await chrome.runtime.sendMessage({
         target: "background", type, tabId: tab.id
       });
-      if (!response?.ok) throw new Error(response?.error || "Capture command failed.");
-      return response.capture;
+      if (!response?.ok) {
+        if (response && "capture" in response) capture = response.capture;
+        throw new Error(response?.error || "Capture command failed.");
+      }
+      return response;
     }
 
     let receivedStatus = false;
     chrome.runtime.onMessage.addListener(message => {
       if (message?.target === "popup" && message.type === "captureStatus" && message.tabId === tab.id) {
         receivedStatus = true;
+        saved = message.saved;
         render(message.capture, message.error);
       }
     });
@@ -85,8 +105,10 @@ document.addEventListener("DOMContentLoaded", async () => {
       render(capture);
       let error;
       try {
-        capture = await sendCommand(type);
-        if (type !== "start") window.close();
+        const response = await sendCommand(type);
+        capture = response.capture;
+        saved = response.saved;
+        if (type === "cancel") window.close();
       } catch (failure) {
         error = failure.message;
       } finally {
@@ -100,7 +122,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     cancelButton.onclick = () => run("cancel");
 
     const initialCapture = await sendCommand("status");
-    if (!receivedStatus) render(initialCapture);
+    if (!receivedStatus) {
+      saved = initialCapture.saved;
+      render(initialCapture.capture);
+    }
   } catch (error) {
     status.textContent = error.message;
     feedback.hidden = false;

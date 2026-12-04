@@ -20,6 +20,7 @@ const WORKER_FILE = {
   mp3: "Mp3Worker.js"
 };
 const CAPTURE_BUFFER_SIZE = 4096;
+const CAPTURE_FLUSH_TIMEOUT = 1000;
 
 // default configs
 const CONFIGS = {
@@ -62,13 +63,15 @@ class Recorder {
       processorOptions: { bufferSize: CAPTURE_BUFFER_SIZE, numChannels }
     });
     this.processor = processor;
-    processor.onprocessorerror = () => this.onError("Audio processing failed.");
+    processor.onprocessorerror = () => {
+      if (this.finishResult) this.finishInput();
+      else this.onError("Audio processing failed.");
+    };
     processor.port.onmessage = ({ data }) => {
       if (data.command === "record") {
         this.worker.postMessage(data, data.buffer.map(channel => channel.buffer));
       } else if (data.command === "finish") {
-        this.worker.postMessage(data);
-        this.disconnectProcessor();
+        this.finishInput();
       }
     };
 
@@ -79,33 +82,48 @@ class Recorder {
     processor.connect(this.context.destination);
   }
 
-  cancelRecording() {
+  dispose() {
     this.disconnectProcessor();
     this.worker.terminate();
+    this.finishResult = null;
   }
 
   finishRecording() {
-    return new Promise(resolve => {
-      this.resolveFlush = resolve;
+    return new Promise((resolve, reject) => {
+      this.finishResult = { resolve, reject };
+      this.input.disconnect();
+      // Keep the audio already received if the worklet stops responding.
+      this.flushTimer = setTimeout(() => this.finishInput(), CAPTURE_FLUSH_TIMEOUT);
       this.processor.port.postMessage("finish");
     });
   }
 
+  finishInput() {
+    if (!this.processor) return;
+    this.disconnectProcessor();
+    this.worker.postMessage({ command: "finish" });
+    this.onInputFinished();
+  }
+
   disconnectProcessor() {
+    clearTimeout(this.flushTimer);
     if (!this.processor) return;
     this.input.disconnect();
     this.processor.disconnect();
     this.processor.port.close();
     this.processor = null;
-    this.resolveFlush?.();
-    this.resolveFlush = null;
+  }
+
+  reportEncoderError(message) {
+    if (this.finishResult) this.finishResult.reject(new Error(message));
+    else this.onError(message);
   }
 
   initWorker() {
     if (this.worker != null) this.worker.terminate();
     this.onEncoderLoading(this, this.encoding);
     this.worker = new Worker(this.workerDir + WORKER_FILE[this.encoding]);
-    this.worker.onerror = event => this.onError(event.message);
+    this.worker.onerror = event => this.reportEncoderError(event.message);
     let _this = this;
     this.worker.onmessage = function(event) {
       let data = event.data;
@@ -120,10 +138,10 @@ class Recorder {
           _this.onEncodingProgress(_this, data.progress);
           break;
         case "complete":
-          _this.onComplete(_this, data.blob);
+          _this.finishResult?.resolve(data.blob);
           break;
         case "error":
-          _this.onError(data.message);
+          _this.reportEncoderError(data.message);
       }
     };
     this.worker.postMessage({
@@ -140,7 +158,7 @@ class Recorder {
   onEncoderLoaded(_recorder, _encoding) {}
   onTimeout(_recorder) {}
   onEncodingProgress(_recorder, _progress) {}
-  onComplete(_recorder, _blob) {}
+  onInputFinished() {}
   onError(_message) {}
 }
 
@@ -179,20 +197,24 @@ async function createRecordingFile(folder, name, format) {
 }
 
 async function saveRecording(blob, name, format) {
-  let saveAs = false;
-  try {
-    const folder = await getRecordingFolder();
-    if (folder) {
-      if ((await folder.queryPermission(RECORDING_FOLDER_ACCESS)) !== "granted") {
-        throw new Error("Access to the recording folder has expired.");
+  const folder = await getRecordingFolder();
+  if (folder) {
+    // Serialize filename selection and writes so simultaneous captures cannot collide.
+    const save = folderSaves.then(async () => {
+      const permission = await folder.queryPermission(RECORDING_FOLDER_ACCESS).catch(() => "unknown");
+      if (permission !== "granted") {
+        throw new Error(`Restore access to “${folder.name}” in Settings, then retry.`);
       }
-      const file = await createRecordingFile(folder, name, format);
-      await blob.stream().pipeTo(await file.createWritable());
-      return;
-    }
-  } catch (error) {
-    console.warn("Could not save to the recording folder.", error);
-    saveAs = true;
+      try {
+        const file = await createRecordingFile(folder, name, format);
+        await blob.stream().pipeTo(await file.createWritable());
+        return { filename: file.name, folder: folder.name };
+      } catch (error) {
+        throw new Error(`Could not write to “${folder.name}”. Check the folder in Settings, then retry.`, { cause: error });
+      }
+    });
+    folderSaves = save.catch(() => {});
+    return save;
   }
 
   const url = URL.createObjectURL(blob);
@@ -201,29 +223,48 @@ async function saveRecording(blob, name, format) {
       target: "background",
       type: "download",
       url,
-      filename: `${name}.${format}`,
-      saveAs
+      filename: `${name}.${format}`
     });
     if (!response?.ok) {
       throw new Error(response?.error || "The download could not start.");
+    }
+
+    for (;;) {
+      const result = await chrome.runtime.sendMessage({
+        target: "background",
+        type: "downloadStatus",
+        id: response.id
+      });
+      if (!result?.ok) throw new Error(result?.error || "The download could not be checked.");
+      if (result.state === "complete") {
+        return { filename: result.filename || `${name}.${format}`, folder: result.folder };
+      }
+      if (result.state === "interrupted") {
+        throw new Error("Chrome interrupted the download. Retry to save the recording.");
+      }
+      await new Promise(resolve => setTimeout(resolve, 500));
     }
   } finally {
     URL.revokeObjectURL(url);
   }
 }
 
-// Serializing writes prevents two captures from choosing the same filename.
-let recordingSaves = Promise.resolve();
+let folderSaves = Promise.resolve();
 
 const captures = new Map();
 
-function reportCapture(tabId, capture, error) {
+function setCaptureBadge(tabId, state, saved) {
+  return chrome.runtime.sendMessage({ target: "background", type: "captureBadge", tabId, state, saved })
+    .catch(console.warn);
+}
+
+function reportCapture(tabId, capture, details = {}) {
   chrome.runtime.sendMessage({
     target: "popup",
     type: "captureStatus",
     tabId,
     capture,
-    error
+    ...details
   }).catch(() => {});
 }
 
@@ -242,7 +283,10 @@ async function startCapture({ tabId, tabTitle, streamId, options }) {
   let recorder;
   const releaseAudio = () => {
     for (const track of stream.getTracks()) track.stop();
-    if (audioContext) audioContext.close().catch(console.warn);
+    if (audioContext) {
+      audioContext.close().catch(console.warn);
+      audioContext = null;
+    }
   };
 
   try {
@@ -261,42 +305,14 @@ async function startCapture({ tabId, tabTitle, streamId, options }) {
     });
 
     let stopping;
-    let captureError;
-    const stop = cancel => {
-      if (stopping) return stopping;
-      stopping = (async () => {
-        try {
-          if (cancel) recorder.cancelRecording();
-          else await recorder.finishRecording();
-        } finally {
-          releaseAudio();
-          captures.delete(tabId);
-          reportCapture(tabId, null, captureError);
-        }
-      })();
-      return stopping;
-    };
-
-    recorder.onTimeout = () => stop(false);
-    recorder.onComplete = (finishedRecorder, blob) => {
-      finishedRecorder.worker.terminate();
-      const name = recordingName(finishedRecorder.startTime, tabTitle);
-      recordingSaves = recordingSaves
-        .then(() => saveRecording(blob, name, options.format))
-        .catch(error => {
-          console.error("Could not save recording.", error);
-          reportCapture(tabId, captures.get(tabId)?.status || null, error.message);
-        });
-    };
+    let blob;
+    recorder.onInputFinished = releaseAudio;
     recorder.onError = error => {
-      captureError = error;
-      if (captures.get(tabId)?.stop === stop) {
-        if (stopping) recorder.cancelRecording();
-        else stop(true);
-      } else {
-        recorder.worker.terminate();
-        reportCapture(tabId, captures.get(tabId)?.status || null, error);
-      }
+      recorder.dispose();
+      releaseAudio();
+      captures.delete(tabId);
+      setCaptureBadge(tabId, "idle");
+      reportCapture(tabId, null, { error });
     };
     recorder.startRecording();
 
@@ -304,14 +320,66 @@ async function startCapture({ tabId, tabTitle, streamId, options }) {
       startTime: recorder.startTime,
       timeLimit: options.limitRemoved ? null : timeLimit
     };
+    const name = recordingName(recorder.startTime, tabTitle);
+
+    const stop = cancel => {
+      if (stopping) return stopping;
+      if (cancel) {
+        recorder.dispose();
+        releaseAudio();
+        captures.delete(tabId);
+        blob = null;
+        setCaptureBadge(tabId, "idle");
+        reportCapture(tabId, null);
+        return Promise.resolve();
+      }
+
+      status.saving = true;
+      delete status.saveError;
+      setCaptureBadge(tabId, "idle");
+      reportCapture(tabId, status);
+
+      stopping = (async () => {
+        try {
+          if (!blob) {
+            try {
+              blob = await recorder.finishRecording();
+            } finally {
+              recorder.dispose();
+              releaseAudio();
+            }
+          }
+          const saved = await saveRecording(blob, name, options.format);
+          await setCaptureBadge(tabId, "saved", saved);
+          captures.delete(tabId);
+          blob = null;
+          reportCapture(tabId, null, { saved });
+          return saved;
+        } catch (error) {
+          status.saving = false;
+          status.saveError = error.message;
+          if (!blob) captures.delete(tabId);
+          reportCapture(tabId, blob ? status : null, { error: error.message });
+          console.warn("Could not finish recording.", error);
+          throw error;
+        } finally {
+          stopping = null;
+        }
+      })();
+      return stopping;
+    };
+
     captures.set(tabId, { status, stop });
+    const finish = () => stop(false).catch(() => {});
+    recorder.onTimeout = finish;
     track.addEventListener("ended", () => {
-      if (captures.get(tabId)?.stop === stop) stop(false);
+      if (captures.get(tabId)?.stop === stop) finish();
     });
+    await setCaptureBadge(tabId, "recording");
     reportCapture(tabId, status);
     return status;
   } catch (error) {
-    recorder?.cancelRecording();
+    recorder?.dispose();
     releaseAudio();
     throw error;
   }
@@ -332,8 +400,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   if (capture && (type === "stop" || type === "cancel")) {
     capture.stop(type === "cancel").then(
-      () => sendResponse({ ok: true }),
-      error => sendResponse({ ok: false, error: error.message })
+      saved => sendResponse({ ok: true, saved }),
+      error => sendResponse({
+        ok: false, error: error.message, capture: captures.get(tabId)?.status || null
+      })
     );
     return true;
   }

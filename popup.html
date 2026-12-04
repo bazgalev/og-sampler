@@ -52,7 +52,7 @@
         </button>
         <button class="capture-button primary-button" id="finish" type="button" hidden>
           <span class="action-mark stop-mark" aria-hidden="true"></span>
-          Finish Capture
+          <span id="finishLabel">Finish Capture</span>
         </button>
         <button class="capture-button cancel-button" id="cancel" type="button" hidden>Cancel</button>
       </div>
@@ -60,6 +60,14 @@
       <div class="feedback" id="feedback" hidden>
         <p id="status" role="status"></p>
         <p id="timeRem"></p>
+      </div>
+
+      <div class="save-confirmation" id="saveConfirmation" role="status" hidden>
+        <span class="saved-mark" aria-hidden="true">✓</span>
+        <div>
+          <p id="savedFolder"></p>
+          <p id="savedFilename"></p>
+        </div>
       </div>
     </main>
   </body>

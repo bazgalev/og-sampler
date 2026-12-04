@@ -244,8 +244,40 @@ button:focus-visible {
 }
 
 .feedback p,
-.help-panel p {
+.help-panel p,
+.save-confirmation p {
   margin: 0;
+}
+
+.save-confirmation {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 9px 11px;
+  border: 1px solid #294838;
+  border-radius: 9px;
+  color: #9ae5bb;
+  background: #17241d;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.saved-mark {
+  display: grid;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border: 1px solid #487256;
+  border-radius: 50%;
+}
+
+#savedFilename {
+  margin-top: 2px;
+  color: #d8e5dd;
+  font-size: 12px;
 }
 
 #timeRem {

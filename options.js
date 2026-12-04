@@ -2,25 +2,30 @@ document.addEventListener("DOMContentLoaded", () => {
   const folderName = document.getElementById("recordingFolderStatus");
   const folderMessage = document.getElementById("recordingFolderMessage");
   const chooseFolder = document.getElementById("chooseRecordingFolder");
+  const restoreFolder = document.getElementById("restoreRecordingFolder");
   const resetFolder = document.getElementById("resetRecordingFolder");
   const canChooseFolder = typeof window.showDirectoryPicker === "function";
   let recordingFolder;
   let folderLoaded = false;
+  let needsAccess = false;
 
   async function updateFolder(action, failureMessage) {
     chooseFolder.disabled = true;
+    restoreFolder.disabled = true;
     resetFolder.disabled = true;
     try {
       recordingFolder = await action();
       folderLoaded = true;
       folderName.textContent = recordingFolder ? recordingFolder.name : "Chrome Downloads";
       folderMessage.textContent = "";
+      needsAccess = false;
 
       if (recordingFolder) {
         const permission = await recordingFolder.queryPermission(RECORDING_FOLDER_ACCESS)
           .catch(() => "unknown");
         if (permission !== "granted") {
-          folderMessage.textContent = "Choose this folder again to restore write access.";
+          needsAccess = true;
+          folderMessage.textContent = "Restore write access to save to this folder.";
         }
       } else if (!canChooseFolder) {
         folderMessage.textContent = "Folder selection is unavailable in this browser.";
@@ -33,6 +38,8 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     } finally {
       chooseFolder.disabled = !canChooseFolder;
+      restoreFolder.hidden = !needsAccess;
+      restoreFolder.disabled = !needsAccess;
       resetFolder.hidden = !recordingFolder;
       resetFolder.disabled = !recordingFolder;
     }
@@ -47,6 +54,11 @@ document.addEventListener("DOMContentLoaded", () => {
     await setRecordingFolder(folder);
     return folder;
   }, "Could not update the recording folder.");
+
+  restoreFolder.onclick = () => updateFolder(async () => {
+    await recordingFolder.requestPermission(RECORDING_FOLDER_ACCESS);
+    return recordingFolder;
+  }, "Could not restore access. Choose the folder again to grant access.");
 
   resetFolder.onclick = () => updateFolder(async () => {
     await setRecordingFolder(null);

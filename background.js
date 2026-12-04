@@ -1,6 +1,37 @@
 const OFFSCREEN_URL = chrome.runtime.getURL("offscreen.html");
+const SAVED_BADGE_DURATION = 5000;
 const startingTabs = new Set();
+const badgeTimers = new Map();
 let creatingOffscreen;
+
+const savedRecordingKey = tabId => `savedRecording:${tabId}`;
+
+function clearBadgeTimer(tabId) {
+  clearTimeout(badgeTimers.get(tabId));
+  badgeTimers.delete(tabId);
+}
+
+async function updateCaptureBadge(tabId, state, saved) {
+  clearBadgeTimer(tabId);
+  if (state === "recording") {
+    await Promise.all([
+      chrome.storage.session.remove(savedRecordingKey(tabId)),
+      chrome.action.setBadgeBackgroundColor({ tabId, color: "#be2430" }),
+      chrome.action.setBadgeText({ tabId, text: "●" })
+    ]);
+  } else if (state === "saved") {
+    await chrome.action.setBadgeBackgroundColor({ tabId, color: "#167248" });
+    await chrome.action.setBadgeText({ tabId, text: "✓" });
+    await chrome.storage.session.set({ [savedRecordingKey(tabId)]: saved });
+    badgeTimers.set(tabId, setTimeout(() => {
+      badgeTimers.delete(tabId);
+      chrome.action.setBadgeText({ tabId, text: "" }).catch(console.warn);
+    }, SAVED_BADGE_DURATION));
+  } else {
+    await chrome.action.setBadgeText({ tabId, text: "" });
+  }
+  return { ok: true };
+}
 
 async function getOffscreenContext() {
   const contexts = await chrome.runtime.getContexts({
@@ -30,8 +61,13 @@ async function captureCommand(type, tabId) {
   }
 
   if (type !== "start") {
-    if (!await getOffscreenContext()) return { ok: true };
-    return chrome.runtime.sendMessage({ target: "offscreen", type, tabId });
+    const response = await getOffscreenContext()
+      ? await chrome.runtime.sendMessage({ target: "offscreen", type, tabId })
+      : { ok: true };
+    if (type !== "status" || !response?.ok || response.capture) return response;
+    const key = savedRecordingKey(tabId);
+    const saved = await chrome.storage.session.get(key);
+    return { ...response, saved: saved[key] };
   }
 
   if (startingTabs.has(tabId)) return { ok: true };
@@ -66,15 +102,27 @@ function sendCommandResult(result, sendResponse) {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.target !== "background") return;
 
-  if (message.type === "download") {
+  if (message.type === "captureBadge") {
     if (sender.url !== OFFSCREEN_URL) return;
-    const { url, filename, saveAs } = message;
-    sendCommandResult(
-      chrome.downloads.download({
-        url, filename, saveAs, conflictAction: "uniquify"
-      }).then(() => ({ ok: true })),
-      sendResponse
-    );
+    sendCommandResult(updateCaptureBadge(message.tabId, message.state, message.saved), sendResponse);
+    return true;
+  }
+
+  if (message.type === "download" || message.type === "downloadStatus") {
+    if (sender.url !== OFFSCREEN_URL) return;
+    if (message.type === "downloadStatus") {
+      sendCommandResult(chrome.downloads.search({ id: message.id }).then(([item]) => {
+        if (!item) throw new Error("Chrome could not find the recording download.");
+        const path = item.filename.split(/[\\/]/);
+        const filename = path.pop();
+        const folder = path.at(-1) || "Chrome Downloads";
+        return { ok: true, state: item.state, filename, folder };
+      }), sendResponse);
+    } else {
+      sendCommandResult(chrome.downloads.download({
+        url: message.url, filename: message.filename, saveAs: false, conflictAction: "uniquify"
+      }).then(id => ({ ok: true, id })), sendResponse);
+    }
     return true;
   }
 
@@ -82,6 +130,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sendCommandResult(captureCommand(message.type, message.tabId), sendResponse);
     return true;
   }
+});
+
+chrome.tabs.onRemoved.addListener(tabId => {
+  clearBadgeTimer(tabId);
+  chrome.storage.session.remove(savedRecordingKey(tabId)).catch(console.warn);
 });
 
 chrome.commands.onCommand.addListener(async (command, tab) => {

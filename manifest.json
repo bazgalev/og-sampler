@@ -29,7 +29,7 @@
     "startCaptureByShortcut": {
       "suggested_key": {
         "default": "Ctrl+Shift+U",
-        "mac": "MacCtrl+U"
+        "mac": "MacCtrl+S"
       },
       "description": "Start or finish recording"
     }
