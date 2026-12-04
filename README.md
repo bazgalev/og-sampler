@@ -15,4 +15,10 @@ Record audio from Chrome tabs and save it locally as MP3 or WAV. Files are named
 - To save outside Chrome Downloads, open **Settings → Recording folder → Choose folder**.
 - A red dot means recording. A green check means the file was saved.
 
+## Demo
+
+<img src="docs/main.png" alt="OG Sampler popup during a recording" width="356">
+
+![OG Sampler settings and current recording folder](docs/options.png)
+
 Based on [Chrome Audio Capturer](https://github.com/normful/Chrome-Audio-Capturer).

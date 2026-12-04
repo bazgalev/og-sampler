@@ -63,10 +63,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   document.getElementById("options").onclick = () =>
     chrome.runtime.openOptionsPage().catch(error => render(capture, error.message));
 
-  document.getElementById("downloads").onclick = () =>
-    chrome.tabs.create({ url: "chrome://downloads/" })
-      .catch(error => render(capture, error.message));
-
   chrome.commands.getAll().then(commands => {
     const command = commands.find(({ name }) => name === "startCaptureByShortcut");
     const label = document.getElementById("captureShortcut");

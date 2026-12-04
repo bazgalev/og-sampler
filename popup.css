@@ -118,6 +118,7 @@ button:focus-visible {
   color: #b5b5b5;
   font-size: 13px;
   line-height: 1.2;
+  text-wrap: balance;
 }
 
 .toolbar {
