@@ -165,6 +165,63 @@ class Recorder {
   onComplete(_recorder, _blob) {}
 }
 
+function recordingName(startTime) {
+  const date = new Date(startTime);
+  const pad = value => String(value).padStart(2, "0");
+  const yearMonth = [date.getFullYear() % 100, date.getMonth() + 1].map(pad);
+  const time = [date.getHours(), date.getMinutes(), date.getSeconds()].map(pad);
+  return `${yearMonth.join("")}_${time.join("")}`;
+}
+
+async function createRecordingFile(folder, name, format) {
+  for (let index = 1; ; index++) {
+    const suffix = index === 1 ? "" : ` (${index})`;
+    const filename = `${name}${suffix}.${format}`;
+    try {
+      await folder.getFileHandle(filename);
+    } catch (error) {
+      if (error.name === "NotFoundError") {
+        return folder.getFileHandle(filename, { create: true });
+      }
+      if (error.name !== "TypeMismatchError") {
+        throw error;
+      }
+    }
+  }
+}
+
+async function saveRecording(blob, name, format) {
+  let saveAs = false;
+  try {
+    const folder = await getRecordingFolder();
+    if (folder) {
+      if ((await folder.queryPermission(RECORDING_FOLDER_ACCESS)) !== "granted") {
+        throw new Error("Access to the recording folder has expired.");
+      }
+      const file = await createRecordingFile(folder, name, format);
+      await blob.stream().pipeTo(await file.createWritable());
+      return;
+    }
+  } catch (error) {
+    console.warn("Could not save to the recording folder.", error);
+    saveAs = true;
+  }
+
+  const url = window.URL.createObjectURL(blob);
+  chrome.downloads.download(
+    { url, filename: `${name}.${format}`, conflictAction: "uniquify", saveAs },
+    () => {
+      window.URL.revokeObjectURL(url);
+      if (chrome.runtime.lastError) {
+        console.warn(chrome.runtime.lastError.message);
+      }
+    }
+  );
+}
+
+// Serializing writes prevents two captures from choosing the same filename.
+let recordingSaves = Promise.resolve();
+
 const audioCapture = (timeLimit, muteTab, format, quality, limitRemoved) => {
   chrome.tabCapture.capture({ audio: true }, stream => {
     // sets up stream for capture
@@ -211,23 +268,11 @@ const audioCapture = (timeLimit, muteTab, format, quality, limitRemoved) => {
     chrome.commands.onCommand.addListener(onStopCommand);
     chrome.runtime.onMessage.addListener(onStopClick);
 
-    mediaRecorder.onComplete = (_recorder, blob) => {
-      const audioURL = window.URL.createObjectURL(blob);
-      const randString = Math.random()
-        .toString(36)
-        .substring(2);
-      const dateString = new Date().toISOString().replace(/[T:.]/g, "-");
-      const filename = `cac-${dateString}-${randString}`;
-      chrome.downloads.download(
-        {
-          url: audioURL,
-          filename: `${filename}.${format}`,
-          saveAs: false
-        },
-        () => {
-          console.log("Saved ", filename);
-        }
-      );
+    mediaRecorder.onComplete = (recorder, blob) => {
+      const name = recordingName(recorder.startTime);
+      recordingSaves = recordingSaves
+        .then(() => saveRecording(blob, name, format))
+        .catch(error => console.error("Could not save recording.", error));
       mediaRecorder = null;
     };
 

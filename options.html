@@ -1,6 +1,7 @@
 <html>
   <head>
     <title>Chrome Audio Capture Options</title>
+    <script src="recording-folder.js"></script>
     <script src="options.js"></script>
     <link rel="stylesheet" href="options.css" type="text/css">
   </head>
@@ -23,6 +24,12 @@
             <option value="192">Medium</option>
             <option value="320">High</option>
           </select>
+        </li>
+        <li>
+          <span>Recording folder</span>
+          <span id="recordingFolderStatus" role="status"></span>
+          <button type="button" id="chooseRecordingFolder" disabled>Choose folder</button>
+          <button type="button" id="resetRecordingFolder" disabled>Use Chrome Downloads</button>
         </li>
       </ul>
     </div>

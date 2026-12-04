@@ -1,6 +1,6 @@
 # Chrome Audio Capture
 
-Chrome Audio Capture is a Chrome extension that allows users to capture any audio playing on the current tab. Multiple tabs can be captured simultaneously. Completed captures will be downloaded to the chrome downloads folder and will be saved as .wav or .mp3 files. Users will have the option to mute tabs that are currently being captured.
+Chrome Audio Capture is a Chrome extension that allows users to capture any audio playing on the current tab. Multiple tabs can be captured simultaneously. Completed captures are saved as WAV or MP3 files in Chrome's Downloads folder by default. Filenames use the local recording start time in `YYMM_HHMMSS` format, for example `2612_140709.mp3`. Captures with the same name receive a numeric suffix. Users can mute tabs that are currently being captured.
 
 Chrome Audio Capture is available in the [Chrome Store](https://chrome.google.com/webstore/detail/chrome-audio-capture/kfokdmfpdnokpmpbjhjbcabgligoelgp)
 
@@ -35,6 +35,7 @@ Several options are able to be changed in the extension:
 - 'Maximum capture time' changes the amount of time the extension will capture audio for before timing out, and has a limit to prevent exceeding Chrome's memory limit.
 - 'Output file format' allows users to choose whether the resulting file will be encoded into .wav or .mp3
 - 'MP3 Quality' is only applicable for .mp3 encodings, and will change the bitrate of the encode. (Low: 96 kbps, Medium: 192 kbps, High: 320 kbps)
+- Under **Recording folder**, use **Choose folder** to save future recordings there. Chrome keeps the folder choice on this device and may ask for access again. If the folder is unavailable when a recording finishes, Chrome opens a save dialog so you can keep the recording. **Use Chrome Downloads** resets the folder choice.
 
 ## Implementation Details
 

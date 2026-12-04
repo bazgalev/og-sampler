@@ -8,7 +8,62 @@ document.addEventListener("DOMContentLoaded", () => {
   const quality = document.getElementById("quality");
   const qualityLi = document.getElementById("qualityLi");
   const limitRemoved = document.getElementById("removeLimit");
+  const folderStatus = document.getElementById("recordingFolderStatus");
+  const chooseFolder = document.getElementById("chooseRecordingFolder");
+  const resetFolder = document.getElementById("resetRecordingFolder");
+  let recordingFolder;
   let currentFormat;
+
+  async function updateFolderControls(action) {
+    chooseFolder.disabled = true;
+    resetFolder.disabled = true;
+    try {
+      await action();
+      folderStatus.textContent = recordingFolder
+        ? recordingFolder.name
+        : "Chrome Downloads";
+      if (recordingFolder) {
+        const permission = await recordingFolder.queryPermission(RECORDING_FOLDER_ACCESS);
+        if (permission !== "granted") {
+          folderStatus.textContent += " (choose again to restore access)";
+        }
+      }
+    } catch (error) {
+      folderStatus.textContent = "Could not access the recording folder settings.";
+      console.warn(error);
+    } finally {
+      chooseFolder.disabled = typeof window.showDirectoryPicker !== "function";
+      resetFolder.disabled = !recordingFolder;
+    }
+  }
+
+  chooseFolder.onclick = () =>
+    updateFolderControls(async () => {
+      let folder;
+      try {
+        folder = await window.showDirectoryPicker({
+          ...RECORDING_FOLDER_ACCESS,
+          id: "audio-capture-recordings",
+          startIn: recordingFolder || "downloads"
+        });
+      } catch (error) {
+        if (error.name === "AbortError") return;
+        throw error;
+      }
+      await setRecordingFolder(folder);
+      recordingFolder = folder;
+    });
+
+  resetFolder.onclick = () =>
+    updateFolderControls(async () => {
+      await setRecordingFolder(null);
+      recordingFolder = undefined;
+    });
+
+  updateFolderControls(async () => {
+    recordingFolder = await getRecordingFolder();
+  });
+
   //initial settings
   chrome.storage.sync.get(
     {

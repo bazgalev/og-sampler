@@ -15,7 +15,7 @@
   },
   "options_page": "options.html",
   "background": {
-    "scripts": ["background.js", "worker.js"],
+    "scripts": ["recording-folder.js", "background.js", "worker.js"],
     "persistent": true
   },
   "permissions": [
