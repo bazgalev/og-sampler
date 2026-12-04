@@ -73,6 +73,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     label.textContent = command?.shortcut
       ? `${command.shortcut} to start or finish recording`
       : "Set a recording shortcut at chrome://extensions/shortcuts";
+    const cancel = commands.find(({ name }) => name === "cancelCaptureByShortcut");
+    if (cancel?.shortcut) {
+      const cancelLabel = document.getElementById("cancelShortcut");
+      cancelLabel.textContent = `${cancel.shortcut} to discard the recording`;
+      cancelLabel.hidden = false;
+    }
   }).catch(console.warn);
 
   try {

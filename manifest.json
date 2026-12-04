@@ -32,6 +32,12 @@
         "mac": "MacCtrl+S"
       },
       "description": "Start or finish recording"
+    },
+    "cancelCaptureByShortcut": {
+      "suggested_key": {
+        "mac": "MacCtrl+D"
+      },
+      "description": "Discard recording"
     }
   }
 }

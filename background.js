@@ -139,15 +139,19 @@ chrome.tabs.onRemoved.addListener(tabId => {
 
 chrome.commands.onCommand.addListener(async (command, tab) => {
   // Keep the existing command ID so Chrome retains the assigned shortcut.
-  if (command !== "startCaptureByShortcut") return;
+  if (command !== "startCaptureByShortcut" && command !== "cancelCaptureByShortcut") return;
 
   try {
     const activeTab = tab || (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
     const tabId = activeTab?.id;
-    const status = await captureCommand("status", tabId);
-    if (!status?.ok) throw new Error(status?.error || "Could not check capture status.");
+    let type = "cancel";
+    if (command === "startCaptureByShortcut") {
+      const status = await captureCommand("status", tabId);
+      if (!status?.ok) throw new Error(status?.error || "Could not check capture status.");
+      type = status.capture ? "stop" : "start";
+    }
 
-    const response = await captureCommand(status.capture ? "stop" : "start", tabId);
+    const response = await captureCommand(type, tabId);
     if (!response?.ok) throw new Error(response?.error || "Capture command failed.");
   } catch (error) {
     console.warn("Capture command failed.", error);

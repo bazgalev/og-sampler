@@ -230,6 +230,10 @@ button:focus-visible {
   margin-top: 12px;
 }
 
+#cancelShortcut {
+  margin-top: 5px;
+}
+
 .feedback {
   justify-content: space-between;
   gap: 12px;
