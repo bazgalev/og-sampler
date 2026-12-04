@@ -14,7 +14,7 @@
 }
 
 body {
-  width: 508px;
+  width: 356px;
   margin: 0;
 }
 
@@ -37,7 +37,7 @@ button:focus-visible {
   isolation: isolate;
   min-height: 168px;
   overflow: hidden;
-  padding: 17px 18px 16px;
+  padding: 17px 15px 16px;
   border: 1px solid #2b2929;
   border-radius: 8px;
   background:
@@ -49,8 +49,8 @@ button:focus-visible {
   position: absolute;
   z-index: -1;
   inset: 0;
-  background: radial-gradient(ellipse 210px 90px at 82% -9%, #911217, #341114 44%, transparent 100%);
-  clip-path: path("M 0 0 H 427 C 378 7 367 18 344 39 C 317 63 295 82 248 98 H 0 Z");
+  background: radial-gradient(ellipse 147px 90px at 82% -9%, #911217, #341114 44%, transparent 100%);
+  clip-path: path("M 0 0 H 299 C 265 7 257 18 241 39 C 222 63 207 82 174 98 H 0 Z");
   content: "";
   pointer-events: none;
 }
@@ -67,11 +67,11 @@ button:focus-visible {
 
 .header {
   justify-content: space-between;
-  gap: 14px;
+  gap: 10px;
 }
 
 .brand {
-  gap: 14px;
+  gap: 10px;
   min-width: 0;
   padding-left: 3px;
 }
@@ -86,8 +86,8 @@ button:focus-visible {
 }
 
 .brand-mark {
-  width: 51px;
-  height: 51px;
+  width: 42px;
+  height: 42px;
   border-width: 3px;
   color: #ee232b;
 }
@@ -101,13 +101,13 @@ button:focus-visible {
 }
 
 .brand-mark::before {
-  width: 34px;
-  height: 34px;
+  width: 28px;
+  height: 28px;
 }
 
 .brand h1 {
   margin: 0;
-  font-size: 25px;
+  font-size: 24px;
   font-weight: 750;
   line-height: 1.12;
   letter-spacing: -.5px;
@@ -116,19 +116,19 @@ button:focus-visible {
 .brand p {
   margin: 3px 0 0;
   color: #b5b5b5;
-  font-size: 13.5px;
+  font-size: 13px;
   line-height: 1.2;
 }
 
 .toolbar {
   flex: none;
-  gap: 10px;
+  gap: 8px;
 }
 
 .icon-button {
   display: grid;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   place-items: center;
   padding: 5px;
   border: 1px solid #313131;
@@ -156,7 +156,7 @@ button:focus-visible {
 
 .capture-actions {
   gap: 10px;
-  margin-top: 25px;
+  margin-top: 14px;
 }
 
 .capture-button {
@@ -205,7 +205,7 @@ button:focus-visible {
 }
 
 .cancel-button {
-  min-width: 110px;
+  min-width: 86px;
   border-color: #444;
   color: #eee;
   background: #1b1b1b;
@@ -226,12 +226,8 @@ button:focus-visible {
   font-size: 13px;
 }
 
-.help-panel + .capture-actions {
+.help-panel:not([hidden]) + .capture-actions {
   margin-top: 12px;
-}
-
-.help-panel[hidden] + .capture-actions {
-  margin-top: 25px;
 }
 
 .feedback {

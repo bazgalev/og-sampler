@@ -1,150 +1,132 @@
 document.addEventListener("DOMContentLoaded", () => {
-  const mute = document.getElementById("mute");
-  const maxTime = document.getElementById("maxTime");
-  const save = document.getElementById("save");
-  const status = document.getElementById("status");
-  const mp3Select = document.getElementById("mp3");
-  const wavSelect = document.getElementById("wav");
-  const quality = document.getElementById("quality");
-  const qualityLi = document.getElementById("qualityLi");
-  const limitRemoved = document.getElementById("removeLimit");
-  const folderStatus = document.getElementById("recordingFolderStatus");
+  const folderName = document.getElementById("recordingFolderStatus");
+  const folderMessage = document.getElementById("recordingFolderMessage");
   const chooseFolder = document.getElementById("chooseRecordingFolder");
   const resetFolder = document.getElementById("resetRecordingFolder");
+  const canChooseFolder = typeof window.showDirectoryPicker === "function";
   let recordingFolder;
-  let currentFormat;
+  let folderLoaded = false;
 
-  async function updateFolderControls(action) {
+  async function updateFolder(action, failureMessage) {
     chooseFolder.disabled = true;
     resetFolder.disabled = true;
     try {
-      await action();
-      folderStatus.textContent = recordingFolder
-        ? recordingFolder.name
-        : "Chrome Downloads";
+      recordingFolder = await action();
+      folderLoaded = true;
+      folderName.textContent = recordingFolder ? recordingFolder.name : "Chrome Downloads";
+      folderMessage.textContent = "";
+
       if (recordingFolder) {
-        const permission = await recordingFolder.queryPermission(RECORDING_FOLDER_ACCESS);
+        const permission = await recordingFolder.queryPermission(RECORDING_FOLDER_ACCESS)
+          .catch(() => "unknown");
         if (permission !== "granted") {
-          folderStatus.textContent += " (choose again to restore access)";
+          folderMessage.textContent = "Choose this folder again to restore write access.";
         }
+      } else if (!canChooseFolder) {
+        folderMessage.textContent = "Folder selection is unavailable in this browser.";
       }
     } catch (error) {
-      folderStatus.textContent = "Could not access the recording folder settings.";
-      console.warn(error);
+      if (error.name !== "AbortError") {
+        if (!folderLoaded) folderName.textContent = "Folder unavailable";
+        folderMessage.textContent = failureMessage;
+        console.warn(error);
+      }
     } finally {
-      chooseFolder.disabled = typeof window.showDirectoryPicker !== "function";
+      chooseFolder.disabled = !canChooseFolder;
+      resetFolder.hidden = !recordingFolder;
       resetFolder.disabled = !recordingFolder;
     }
   }
 
-  chooseFolder.onclick = () =>
-    updateFolderControls(async () => {
-      let folder;
-      try {
-        folder = await window.showDirectoryPicker({
-          ...RECORDING_FOLDER_ACCESS,
-          id: "audio-capture-recordings",
-          startIn: recordingFolder || "downloads"
-        });
-      } catch (error) {
-        if (error.name === "AbortError") return;
-        throw error;
-      }
-      await setRecordingFolder(folder);
-      recordingFolder = folder;
+  chooseFolder.onclick = () => updateFolder(async () => {
+    const folder = await window.showDirectoryPicker({
+      ...RECORDING_FOLDER_ACCESS,
+      id: "audio-capture-recordings",
+      startIn: recordingFolder || "downloads"
     });
+    await setRecordingFolder(folder);
+    return folder;
+  }, "Could not update the recording folder.");
 
-  resetFolder.onclick = () =>
-    updateFolderControls(async () => {
-      await setRecordingFolder(null);
-      recordingFolder = undefined;
-    });
+  resetFolder.onclick = () => updateFolder(async () => {
+    await setRecordingFolder(null);
+  }, "Could not reset the recording folder.");
 
-  updateFolderControls(async () => {
-    recordingFolder = await getRecordingFolder();
+  updateFolder(getRecordingFolder, "Could not load the recording folder.");
+
+  const form = document.getElementById("settingsForm");
+  const mute = document.getElementById("mute");
+  const maxTime = document.getElementById("maxTime");
+  const limitRemoved = document.getElementById("removeLimit");
+  const durationWarning = document.getElementById("durationWarning");
+  const format = form.elements.namedItem("format");
+  const quality = document.getElementById("quality");
+  const qualityRow = document.getElementById("qualityLi");
+  const save = document.getElementById("save");
+  const status = document.getElementById("status");
+
+  function setStatus(message, error = false) {
+    status.textContent = message;
+    status.toggleAttribute("data-error", error);
+  }
+
+  function updateCaptureControls() {
+    maxTime.disabled = limitRemoved.checked;
+    durationWarning.hidden = !limitRemoved.checked;
+    qualityRow.hidden = format.value !== "mp3";
+  }
+
+  function durationInMinutes(value) {
+    return Number.isFinite(value) ? Math.max(1, Math.min(20, value)) : 20;
+  }
+
+  form.addEventListener("input", () => {
+    setStatus("");
+    updateCaptureControls();
   });
 
-  //initial settings
-  chrome.storage.sync.get(
-    {
-      muteTab: false,
-      maxTime: 1200000,
-      format: "mp3",
-      quality: 192,
-      limitRemoved: false
-    },
-    options => {
-      mute.checked = options.muteTab;
-      limitRemoved.checked = options.limitRemoved;
-      maxTime.disabled = options.limitRemoved;
-      maxTime.value = options.maxTime / 60000;
-      currentFormat = options.format;
-      if (options.format === "mp3") {
-        mp3Select.checked = true;
-        qualityLi.style.display = "block";
-      } else {
-        wavSelect.checked = true;
-      }
-      if (options.quality === "96") {
-        quality.selectedIndex = 0;
-      } else if (options.quality === "192") {
-        quality.selectedIndex = 1;
-      } else {
-        quality.selectedIndex = 2;
-      }
-    }
-  );
-
-  mute.onchange = () => {
-    status.innerHTML = "";
-  };
-
   maxTime.onchange = () => {
-    status.innerHTML = "";
-    if (maxTime.value > 20) {
-      maxTime.value = 20;
-    } else if (maxTime.value < 1) {
-      maxTime.value = 1;
-    } else if (isNaN(maxTime.value)) {
-      maxTime.value = 20;
+    maxTime.value = durationInMinutes(maxTime.valueAsNumber);
+  };
+
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (save.disabled) return;
+    save.disabled = true;
+    try {
+      await chrome.storage.sync.set({
+        muteTab: mute.checked,
+        maxTime: durationInMinutes(maxTime.valueAsNumber) * 60000,
+        format: format.value,
+        quality: quality.value,
+        limitRemoved: limitRemoved.checked
+      });
+      setStatus("Settings saved.");
+    } catch (error) {
+      setStatus("Could not save settings.", true);
+      console.warn(error);
+    } finally {
+      save.disabled = false;
     }
   };
 
-  mp3Select.onclick = () => {
-    currentFormat = "mp3";
-    qualityLi.style.display = "block";
-    status.innerHTML = "";
-  };
-
-  wavSelect.onclick = () => {
-    currentFormat = "wav";
-    qualityLi.style.display = "none";
-    status.innerHTML = "";
-  };
-
-  quality.onchange = _e => {
-    status.innerHTML = "";
-  };
-
-  limitRemoved.onchange = () => {
-    if (limitRemoved.checked) {
-      maxTime.disabled = true;
-      status.innerHTML =
-        "WARNING: Recordings that are too long may not save properly!";
-    } else {
-      maxTime.disabled = false;
-      status.innerHTML = "";
-    }
-  };
-
-  save.onclick = () => {
-    chrome.storage.sync.set({
-      muteTab: mute.checked,
-      maxTime: maxTime.value * 60000,
-      format: currentFormat,
-      quality: quality.value,
-      limitRemoved: limitRemoved.checked
-    });
-    status.innerHTML = "Settings saved!";
-  };
+  chrome.storage.sync.get({
+    muteTab: false,
+    maxTime: 1200000,
+    format: "mp3",
+    quality: 192,
+    limitRemoved: false
+  }).then(settings => {
+    mute.checked = settings.muteTab;
+    maxTime.value = durationInMinutes(settings.maxTime / 60000);
+    limitRemoved.checked = settings.limitRemoved;
+    format.value = settings.format === "wav" ? "wav" : "mp3";
+    quality.value = String(settings.quality);
+    if (!quality.value) quality.value = "192";
+    updateCaptureControls();
+    save.disabled = false;
+  }).catch(error => {
+    setStatus("Could not load settings.", true);
+    console.warn(error);
+  });
 });
