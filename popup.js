@@ -1,167 +1,109 @@
-let interval;
-let timeLeft;
-
-// displays of recording time status and updates buttons
-const displayStatus = function() {
-  chrome.tabs.query({ active: true, currentWindow: true }, tabs => {
-    const status = document.getElementById("status");
-    const timeRem = document.getElementById("timeRem");
-    const startButton = document.getElementById("start");
-    const finishButton = document.getElementById("finish");
-    const cancelButton = document.getElementById("cancel");
-
-    chrome.runtime.sendMessage({ currentTab: tabs[0].id }, response => {
-      if (response) {
-        chrome.storage.sync.get(
-          {
-            maxTime: 1200000,
-            limitRemoved: false
-          },
-          options => {
-            if (options.maxTime > 1200000) {
-              chrome.storage.sync.set({
-                maxTime: 1200000
-              });
-              timeLeft = 1200000 - (Date.now() - response);
-            } else {
-              timeLeft = options.maxTime - (Date.now() - response);
-            }
-            status.innerHTML = "Tab is currently being captured";
-            if (options.limitRemoved) {
-              timeRem.innerHTML = `${parseTime(Date.now() - response)}`;
-              interval = setInterval(() => {
-                timeRem.innerHTML = `${parseTime(Date.now() - response)}`;
-              });
-            } else {
-              timeRem.innerHTML = `${parseTime(timeLeft)} remaining`;
-              interval = setInterval(() => {
-                timeLeft = timeLeft - 1000;
-                timeRem.innerHTML = `${parseTime(timeLeft)} remaining`;
-              }, 1000);
-            }
-          }
-        );
-        finishButton.style.display = "block";
-        cancelButton.style.display = "block";
-      } else {
-        startButton.style.display = "block";
-      }
-    });
-  });
-};
-
-// displays time remaining or time elapsed
-const parseTime = function(time) {
-  let minutes = Math.floor(time / 1000 / 60);
-  let seconds = Math.floor((time / 1000) % 60);
-  if (minutes < 10 && minutes >= 0) {
-    minutes = "0" + minutes;
-  } else if (minutes < 0) {
-    minutes = "00";
-  }
-  if (seconds < 10 && seconds >= 0) {
-    seconds = "0" + seconds;
-  } else if (seconds < 0) {
-    seconds = "00";
-  }
-  return `${minutes}:${seconds}`;
-};
-
-//manipulation of the displayed buttons upon message from background
-chrome.runtime.onMessage.addListener(request => {
-  chrome.tabs.query({ active: true, currentWindow: true }, tabs => {
-    const status = document.getElementById("status");
-    const timeRem = document.getElementById("timeRem");
-
-    const startButton = document.getElementById("start");
-    const finishButton = document.getElementById("finish");
-    const cancelButton = document.getElementById("cancel");
-    if (request.captureStarted && request.captureStarted === tabs[0].id) {
-      chrome.storage.sync.get(
-        {
-          maxTime: 1200000,
-          limitRemoved: false
-        },
-        options => {
-          if (options.maxTime > 1200000) {
-            chrome.storage.sync.set({
-              maxTime: 1200000
-            });
-            timeLeft = 1200000 - (Date.now() - request.startTime);
-          } else {
-            timeLeft = options.maxTime - (Date.now() - request.startTime);
-          }
-          status.innerHTML = "Tab is currently being captured";
-          if (options.limitRemoved) {
-            timeRem.innerHTML = `${parseTime(Date.now() - request.startTime)}`;
-            interval = setInterval(() => {
-              timeRem.innerHTML = `${parseTime(
-                Date.now() - request.startTime
-              )}`;
-            }, 1000);
-          } else {
-            timeRem.innerHTML = `${parseTime(timeLeft)} remaining`;
-            interval = setInterval(() => {
-              timeLeft = timeLeft - 1000;
-              timeRem.innerHTML = `${parseTime(timeLeft)} remaining`;
-            }, 1000);
-          }
-        }
-      );
-      finishButton.style.display = "block";
-      cancelButton.style.display = "block";
-      startButton.style.display = "none";
-    } else if (
-      request.captureStopped &&
-      request.captureStopped === tabs[0].id
-    ) {
-      status.innerHTML = "";
-      finishButton.style.display = "none";
-      cancelButton.style.display = "none";
-      startButton.style.display = "block";
-      timeRem.innerHTML = "";
-      clearInterval(interval);
-    }
-  });
-});
-
-//initial display for popup menu when opened
-document.addEventListener("DOMContentLoaded", function() {
-  displayStatus();
+document.addEventListener("DOMContentLoaded", async () => {
+  const status = document.getElementById("status");
+  const feedback = document.getElementById("feedback");
+  const timeRemaining = document.getElementById("timeRem");
   const startButton = document.getElementById("start");
+  const startLabel = document.getElementById("startLabel");
   const finishButton = document.getElementById("finish");
   const cancelButton = document.getElementById("cancel");
+  const helpButton = document.getElementById("help");
+  const helpPanel = document.getElementById("helpPanel");
+  const captureButtons = [startButton, finishButton, cancelButton];
+  let timer;
+  let capture;
+  let pending;
 
-  const POPUP_CLOSE_DELAY_MS = 1000;
+  function render(nextCapture, error) {
+    capture = nextCapture;
+    clearInterval(timer);
+    startButton.hidden = Boolean(capture);
+    finishButton.hidden = !capture;
+    cancelButton.hidden = !capture;
+    for (const button of captureButtons) button.disabled = Boolean(pending);
+    startLabel.textContent = pending === "start" ? "Starting capture…" : "Start Capture";
+    feedback.hidden = !capture && !error;
+    feedback.toggleAttribute("data-error", Boolean(error));
+    status.textContent = error || (capture ? "Tab is currently being captured" : "");
+    timeRemaining.textContent = "";
+    if (!capture) return;
 
-  if (startButton) {
-    startButton.onclick = () => {
-      chrome.runtime.sendMessage("startCaptureFromPopupButton");
+    const updateTime = () => {
+      const elapsed = Date.now() - capture.startTime;
+      const limited = capture.timeLimit !== null;
+      const seconds = Math.max(0, Math.floor((limited ? capture.timeLimit - elapsed : elapsed) / 1000));
+      const minutes = String(Math.floor(seconds / 60)).padStart(2, "0");
+      const remainder = String(seconds % 60).padStart(2, "0");
+      timeRemaining.textContent = `${minutes}:${remainder}${limited ? " remaining" : ""}`;
     };
+    updateTime();
+    timer = setInterval(updateTime, 1000);
   }
 
-  if (finishButton) {
-    finishButton.onclick = () => {
-      chrome.runtime.sendMessage("stopCaptureFromPopupButton");
-      setTimeout(POPUP_CLOSE_DELAY_MS, () => {
-        window.close();
+  helpButton.onclick = () => {
+    helpPanel.hidden = !helpPanel.hidden;
+    helpButton.setAttribute("aria-expanded", String(!helpPanel.hidden));
+  };
+
+  document.getElementById("options").onclick = () =>
+    chrome.runtime.openOptionsPage().catch(error => render(capture, error.message));
+
+  document.getElementById("downloads").onclick = () =>
+    chrome.tabs.create({ url: "chrome://downloads/" })
+      .catch(error => render(capture, error.message));
+
+  chrome.commands.getAll().then(commands => {
+    const command = commands.find(({ name }) => name === "startCaptureByShortcut");
+    const label = document.getElementById("captureShortcut");
+    label.textContent = command?.shortcut
+      ? `${command.shortcut} to start or finish recording`
+      : "Set a recording shortcut at chrome://extensions/shortcuts";
+  }).catch(console.warn);
+
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab) throw new Error("No browser tab is available to capture.");
+
+    async function sendCommand(type) {
+      const response = await chrome.runtime.sendMessage({
+        target: "background", type, tabId: tab.id
       });
-    };
-  }
+      if (!response?.ok) throw new Error(response?.error || "Capture command failed.");
+      return response.capture;
+    }
 
-  if (cancelButton) {
-    cancelButton.onclick = () => {
-      chrome.runtime.sendMessage("cancelCapture");
-      setTimeout(POPUP_CLOSE_DELAY_MS, () => {
-        window.close();
-      });
-    };
-  }
+    let receivedStatus = false;
+    chrome.runtime.onMessage.addListener(message => {
+      if (message?.target === "popup" && message.type === "captureStatus" && message.tabId === tab.id) {
+        receivedStatus = true;
+        render(message.capture, message.error);
+      }
+    });
 
-  const options = document.getElementById("options");
-  if (options) {
-    options.onclick = () => {
-      chrome.runtime.openOptionsPage();
+    const run = async type => {
+      if (pending) return;
+      pending = type;
+      render(capture);
+      let error;
+      try {
+        capture = await sendCommand(type);
+        if (type !== "start") window.close();
+      } catch (failure) {
+        error = failure.message;
+      } finally {
+        pending = null;
+        render(capture, error);
+      }
     };
+
+    startButton.onclick = () => run("start");
+    finishButton.onclick = () => run("stop");
+    cancelButton.onclick = () => run("cancel");
+
+    const initialCapture = await sendCommand("status");
+    if (!receivedStatus) render(initialCapture);
+  } catch (error) {
+    status.textContent = error.message;
+    feedback.hidden = false;
+    feedback.setAttribute("data-error", "");
   }
 });

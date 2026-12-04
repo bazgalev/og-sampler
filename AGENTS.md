@@ -2,13 +2,13 @@
 
 ## Project Structure & Module Organization
 
-- `manifest.json` defines the Chrome extension’s entry points, permissions, and keyboard shortcuts. `background.js` manages tab capture, recording, and downloads. The manifest also loads `worker.js`, which contains WAV buffer and export routines.
+- `manifest.json` defines entry points, permissions, and shortcuts. `background.js` handles browser commands and downloads. `offscreen.html` and `offscreen.js` record and save audio when the popup is closed.
 - `popup.html`, `popup.js`, and `popup.css` implement capture controls. The matching `options.*` files handle preferences such as muting, duration, and output format.
 - `workers/` contains the MP3 and WAV encoding workers. `encoders/` contains their bundled libraries and runtime assets. `icon.png` is the extension icon, and `docs/` holds screenshots and early design notes.
 
 ## Build, Test, and Development Commands
 
-The extension loads directly from source without a build or dependency install. In a browser with Manifest V2 support enabled, open `chrome://extensions`, turn on **Developer mode**, and choose **Load unpacked**. Select the repository root. Use **Reload** on the extension card after editing. Chrome 139 removed Manifest V2 support. [Chrome’s Manifest V2 timeline](https://developer.chrome.com/docs/extensions/develop/migrate/mv2-deprecation-timeline)
+The extension loads directly from source without a build or dependency install. In Chrome 116 or newer, open `chrome://extensions`, turn on **Developer mode**, and choose **Load unpacked**. Select the repository root. Use **Reload** on the extension card after editing.
 
 Use `node --check background.js` or substitute another edited script to check JavaScript syntax.
 

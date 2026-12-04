@@ -1,4 +1,4 @@
-## Chrome Audio Capturer
+## OG Sampler design notes
 
 ###Background
 

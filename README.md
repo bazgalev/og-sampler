@@ -1,16 +1,10 @@
-# Chrome Audio Capture
+# OG Sampler
 
-Chrome Audio Capture is a Chrome extension that allows users to capture any audio playing on the current tab. Multiple tabs can be captured simultaneously. Completed captures are saved as WAV or MP3 files in Chrome's Downloads folder by default. Filenames use the local recording start time in `YYMM_HHMMSS` format, for example `2612_140709.mp3`. Captures with the same name receive a numeric suffix. Users can mute tabs that are currently being captured.
+OG Sampler is a Chrome extension that allows users to capture any audio playing on the current tab. Multiple tabs can be captured simultaneously. Completed captures are saved as WAV or MP3 files in Chrome's Downloads folder by default. Filenames use the tab title and local recording start time, for example `Drum Loops - 1204_140709.mp3`. Captures with the same name receive a numeric suffix. Users can mute tabs that are currently being captured.
 
-Chrome Audio Capture is available in the [Chrome Store](https://chrome.google.com/webstore/detail/chrome-audio-capture/kfokdmfpdnokpmpbjhjbcabgligoelgp)
+[Original Chrome Audio Capture listing](https://chrome.google.com/webstore/detail/chrome-audio-capture/kfokdmfpdnokpmpbjhjbcabgligoelgp)
 
-Hotkeys for Windows:
- - Ctrl + Shift + U: Start capture on current tab
- - Ctrl + Shift + I: Stop capture on current tab
-
-Hotkeys for MAC:
- - Control + U: Start capture on current tab
- - Control + I: Stop capture on current tab
+Press **Control + U** on macOS or **Ctrl + Shift + U** on Windows and Linux to start recording the active tab. Press the same shortcut again on that tab to finish and save the recording. The popup shows the assigned shortcut, which you can change at `chrome://extensions/shortcuts`.
 
  The main interface of the extension
 
@@ -37,53 +31,13 @@ Several options are able to be changed in the extension:
 - 'MP3 Quality' is only applicable for .mp3 encodings, and will change the bitrate of the encode. (Low: 96 kbps, Medium: 192 kbps, High: 320 kbps)
 - Under **Recording folder**, use **Choose folder** to save future recordings there. Chrome keeps the folder choice on this device and may ask for access again. If the folder is unavailable when a recording finishes, Chrome opens a save dialog so you can keep the recording. **Use Chrome Downloads** resets the folder choice.
 
+## Local Installation
+
+Open `chrome://extensions` in Chrome 116 or newer, enable **Developer mode**, select **Load unpacked**, and choose the repository root. Reload the extension from the same page after code changes.
+
 ## Implementation Details
 
-### Capturing Audio
-To capture the audio in the current tab, I used the chrome `tabCapture` API to obtain a `MediaStream` object of the current tab. Next I used the `MediaStream` object to initialize a recorder that will encode the stream into a .wav file using the `Recorder.js` library.
-
-```javascript
-chrome.tabCapture.capture({audio: true}, (stream) => {
-  let startTabId;
-  chrome.tabs.query({active:true, currentWindow: true}, (tabs) => startTabId = tabs[0].id)
-  const liveStream = stream;
-  const audioCtx = new AudioContext();
-  const source = audioCtx.createMediaStreamSource(stream);
-  let mediaRecorder = new Recorder(source);
-```
-
-### Tab Management
-To allow audio capture on multiple tabs simultaneously, I stored the `tabId` of each tab being captured into the `sessionStorage` object. When a `stopCaptureFromPopupButton` command is issued, the extension will check whether the current tab is the same as the tab that the capture was started on, and only stop the specific instance of the capture on the current tab.
-
-```javascript
-const stopCapture = function() {
-  let endTabId;
-  chrome.tabs.query({active: true, currentWindow: true}, (tabs) => {
-    endTabId = tabs[0].id;
-    if(mediaRecorder && startTabId === endTabId){
-      mediaRecorder.stop();
-      mediaRecorder.exportWAV((blob)=> {
-        const audioURL = window.URL.createObjectURL(blob);
-        const now = new Date(Date.now());
-        const currentDate = now.toDateString();
-        chrome.downloads.download({url: audioURL, filename: `${currentDate.replace(/\s/g, "-")} Capture`})
-      })
-```
-
-### Audio Playback During Capture
-By default, using `tabCapture` will mute the audio on the current tab in order for the capture to take place. To allow audio to continue playing during the capture, I created an `Audio` object which has its source linked to the ongoing stream that is being captured. In the options menu, users will have the option to keep the tab muted or unmuted during the capture.
-
-```javascript
-chrome.storage.sync.get({
-  muteTab: false
-}, (options) => {
-  if(!options.muteTab) {
-    let audio = new Audio();
-    audio.srcObject = liveStream;
-    audio.play();
-  }
-});
-```
+The Manifest V3 service worker in `background.js` handles popup commands, keyboard shortcuts, and Chrome downloads. It gets a tab stream ID through `chrome.tabCapture` and passes it to `offscreen.html`. The offscreen document keeps recording after the popup closes. `capture-processor.js` collects audio with AudioWorklet and sends it to the encoding workers. The offscreen document saves to the configured folder or asks the service worker to download the file.
 
 ### Future Work
 

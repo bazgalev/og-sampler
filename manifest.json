@@ -1,25 +1,26 @@
 {
-  "manifest_version": 2,
+  "manifest_version": 3,
+  "minimum_chrome_version": "116",
 
-  "name": "Chrome Audio Capture",
+  "name": "OG Sampler",
   "description": "This extension captures the audio on the current tab and saves the output file on your computer when the capture is complete",
   "version": "2.0.0",
   "icons": {
     "128":"icon.png"
     },
 
-  "browser_action": {
+  "action": {
     "default_icon": "icon.png",
     "default_popup": "popup.html",
-    "default_title": "Open Chrome Audio Capture interface"
+    "default_title": "OG Sampler"
   },
   "options_page": "options.html",
   "background": {
-    "scripts": ["recording-folder.js", "background.js", "worker.js"],
-    "persistent": true
+    "service_worker": "background.js"
   },
   "permissions": [
-    "tabs",
+    "activeTab",
+    "offscreen",
     "tabCapture",
     "downloads",
     "storage"
@@ -30,14 +31,7 @@
         "default": "Ctrl+Shift+U",
         "mac": "MacCtrl+U"
       },
-      "description": "Start Capture"
-    },
-    "stopCaptureByShortcut": {
-      "suggested_key": {
-        "default": "Ctrl+Shift+I",
-        "mac": "MacCtrl+I"
-      },
-      "description": "Stop Capture"
+      "description": "Start or finish recording"
     }
   }
 }
