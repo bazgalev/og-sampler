@@ -11,7 +11,7 @@ Record audio from Chrome tabs and save it locally as MP3 or WAV. Files are named
 ## Record
 
 - Click **Start Capture** and **Finish Capture**, or use the same shortcut for both actions. Press **Control + S** on macOS or **Ctrl + Shift + U** on Windows and Linux.
-- Press **Control + D** on macOS to discard the active tab's recording.
+- To cancel the active tab's recording without saving, click **Cancel** or press **Control + D** on macOS. On Windows and Linux, assign a shortcut for **Discard recording** at `chrome://extensions/shortcuts`.
 - To save outside Chrome Downloads, open **Settings → Recording folder → Choose folder**.
 - A red dot means recording. A green check means the file was saved.
 
